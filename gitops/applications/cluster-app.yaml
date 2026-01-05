@@ -1,0 +1,87 @@
+---
+# ArgoCD Application for Cluster API Resources
+# Manages the HA cluster CRDs via GitOps
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ha-cluster
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: ha-cluster
+    app.kubernetes.io/component: cluster-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: infrastructure
+  
+  # Source repository
+  source:
+    # Replace with your Git repository URL
+    repoURL: https://github.com/your-org/capi-cluster.git
+    targetRevision: main
+    path: cluster
+    
+    # Use Kustomize for rendering
+    kustomize:
+      # Optional: override images
+      # images:
+      #   - kindest/node:v1.29.0
+  
+  # Destination cluster (management cluster)
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  
+  # Sync policy
+  syncPolicy:
+    # Automated sync with self-healing
+    automated:
+      # Prune resources that are no longer in Git
+      prune: true
+      # Self-heal if resources drift
+      selfHeal: true
+      # Allow empty applications (no resources)
+      allowEmpty: false
+    
+    # Sync options
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ApplyOutOfSyncOnly=true
+      - Validate=true
+      - RespectIgnoreDifferences=true
+    
+    # Retry policy for failed syncs
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  # Ignore differences for certain fields
+  ignoreDifferences:
+    # Ignore status fields which are managed by controllers
+    - group: cluster.x-k8s.io
+      kind: Cluster
+      jsonPointers:
+        - /status
+    - group: controlplane.cluster.x-k8s.io
+      kind: KubeadmControlPlane
+      jsonPointers:
+        - /status
+    - group: cluster.x-k8s.io
+      kind: MachineDeployment
+      jsonPointers:
+        - /status
+  
+  # Health checks
+  # Custom health checks for CAPI resources
+  # (ArgoCD has built-in health checks for common resources)
+  
+  # Revision history limit
+  revisionHistoryLimit: 10
+

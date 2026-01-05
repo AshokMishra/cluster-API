@@ -1,0 +1,103 @@
+---
+# Sample Application Ingress (Traefik)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sample-app
+  namespace: default
+  labels:
+    app: sample-app
+  annotations:
+    # Traefik annotations
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # Rate limiting
+    traefik.ingress.kubernetes.io/router.middlewares: default-rate-limit@kubernetescrd
+spec:
+  ingressClassName: traefik
+  
+  # TLS configuration
+  tls:
+    - hosts:
+        - app.example.com
+      # secretName: sample-app-tls  # Use cert-manager for automatic certs
+  
+  rules:
+    - host: app.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sample-app
+                port:
+                  name: http
+
+---
+# Traefik IngressRoute (alternative to standard Ingress)
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: sample-app-route
+  namespace: default
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`app.example.com`)
+      kind: Rule
+      services:
+        - name: sample-app
+          port: 80
+          weight: 100
+          # Health check configuration
+          healthCheck:
+            path: /health
+            interval: 10s
+            timeout: 5s
+      middlewares:
+        - name: rate-limit
+  tls:
+    certResolver: default
+    # Or use existing secret
+    # secretName: sample-app-tls
+
+---
+# Rate limiting middleware
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: rate-limit
+  namespace: default
+spec:
+  rateLimit:
+    average: 100
+    burst: 200
+    period: 1m
+    sourceCriterion:
+      ipStrategy:
+        depth: 1
+
+---
+# Headers middleware for security
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: default
+spec:
+  headers:
+    # Security headers
+    frameDeny: true
+    sslRedirect: true
+    browserXssFilter: true
+    contentTypeNosniff: true
+    # HSTS
+    stsIncludeSubdomains: true
+    stsPreload: true
+    stsSeconds: 31536000
+    # Custom headers
+    customResponseHeaders:
+      X-Robots-Tag: "noindex,nofollow"
+

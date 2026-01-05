@@ -1,0 +1,190 @@
+---
+# Sample Application Deployment
+# Demonstrates rolling update strategy for zero-downtime deployments
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample-app
+  namespace: default
+  labels:
+    app: sample-app
+    version: v1
+spec:
+  # Number of replicas
+  replicas: 3
+  
+  # Label selector
+  selector:
+    matchLabels:
+      app: sample-app
+  
+  # Rolling update strategy for zero-downtime
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Maximum unavailable pods during update
+      maxUnavailable: 1
+      # Maximum pods that can be created above desired count
+      maxSurge: 1
+  
+  # Minimum time a pod should be ready before considered available
+  minReadySeconds: 10
+  
+  # Revision history for rollbacks
+  revisionHistoryLimit: 10
+  
+  # Pod template
+  template:
+    metadata:
+      labels:
+        app: sample-app
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      # Graceful termination
+      terminationGracePeriodSeconds: 30
+      
+      # Pod topology spread for HA
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: sample-app
+      
+      # Pod anti-affinity for spreading across nodes
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: sample-app
+                topologyKey: kubernetes.io/hostname
+      
+      # Containers
+      containers:
+        - name: app
+          image: nginx:1.25-alpine
+          imagePullPolicy: IfNotPresent
+          
+          # Container ports
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          
+          # Resource limits and requests
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          
+          # Liveness probe - is the container running?
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          
+          # Readiness probe - is the container ready to receive traffic?
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          
+          # Startup probe - for slow starting containers
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 0
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          
+          # Lifecycle hooks
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - "sleep 10"
+          
+          # Security context
+          securityContext:
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+          
+          # Volume mounts
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      
+      # Volumes
+      volumes:
+        - name: config
+          configMap:
+            name: sample-app-config
+
+---
+# ConfigMap for nginx configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sample-app-config
+  namespace: default
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+        
+        location / {
+            root /usr/share/nginx/html;
+            index index.html index.htm;
+        }
+        
+        location /health {
+            access_log off;
+            return 200 "healthy\n";
+            add_header Content-Type text/plain;
+        }
+        
+        location /metrics {
+            stub_status on;
+            access_log off;
+        }
+    }
+
+---
+# PodDisruptionBudget for high availability
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sample-app-pdb
+  namespace: default
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: sample-app
+

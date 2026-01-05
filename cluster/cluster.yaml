@@ -1,0 +1,44 @@
+---
+# Cluster API - Main Cluster Resource
+# This defines the high-level cluster configuration
+apiVersion: cluster.x-k8s.io/v1beta1
+kind: Cluster
+metadata:
+  name: ha-cluster
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+    environment: production
+spec:
+  # Kubernetes version for the cluster
+  # Managed by KubeadmControlPlane and MachineDeployment
+  
+  # Cluster networking configuration
+  clusterNetwork:
+    # Service CIDR - used for ClusterIP services
+    services:
+      cidrBlocks:
+        - "10.96.0.0/12"
+    # Pod CIDR - used by CNI (Calico) for pod networking
+    pods:
+      cidrBlocks:
+        - "192.168.0.0/16"
+    # Service domain
+    serviceDomain: "cluster.local"
+  
+  # Reference to the control plane provider
+  # KubeadmControlPlane manages the HA control plane
+  controlPlaneRef:
+    apiVersion: controlplane.cluster.x-k8s.io/v1beta1
+    kind: KubeadmControlPlane
+    name: ha-cluster-control-plane
+    namespace: default
+  
+  # Reference to the infrastructure provider
+  # DockerCluster for local development (replace for production)
+  infrastructureRef:
+    apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+    kind: DockerCluster
+    name: ha-cluster
+    namespace: default
+

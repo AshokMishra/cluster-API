@@ -1,0 +1,65 @@
+---
+# ArgoCD Application for Calico CNI
+# Manages Calico networking in the workload cluster
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: calico
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: ha-cluster
+    app.kubernetes.io/component: networking
+  annotations:
+    # Deploy after cluster is ready
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: infrastructure
+  
+  # Source - Calico from Git
+  source:
+    repoURL: https://github.com/your-org/capi-cluster.git
+    targetRevision: main
+    path: networking/calico
+  
+  # Destination - Workload cluster
+  # This points to the HA cluster after it's registered with ArgoCD
+  destination:
+    # Use cluster name registered in ArgoCD
+    # server: https://ha-cluster-api:6443
+    # Or use in-cluster for testing
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  ignoreDifferences:
+    # Ignore Calico node status
+    - group: apps
+      kind: DaemonSet
+      name: calico-node
+      namespace: kube-system
+      jsonPointers:
+        - /status
+    # Ignore IP pool allocations
+    - group: crd.projectcalico.org
+      kind: IPPool
+      jsonPointers:
+        - /spec/cidr
+  
+  revisionHistoryLimit: 5
+

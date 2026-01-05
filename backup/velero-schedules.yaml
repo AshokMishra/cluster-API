@@ -1,0 +1,162 @@
+---
+# Velero Backup Schedules
+# Apply after Velero is installed
+
+# Daily full cluster backup
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily-full-backup
+  namespace: velero
+spec:
+  # Run daily at 2:00 AM UTC
+  schedule: "0 2 * * *"
+  
+  template:
+    # Include cluster-scoped resources
+    includeClusterResources: true
+    
+    # Include all namespaces except velero itself
+    excludedNamespaces:
+      - velero
+    
+    # TTL for backups (30 days)
+    ttl: 720h0m0s
+    
+    # Storage location
+    storageLocation: default
+    
+    # Volume snapshot location
+    volumeSnapshotLocations:
+      - default
+    
+    # Metadata
+    metadata:
+      labels:
+        backup-type: daily
+        cluster: ha-cluster
+
+---
+# Hourly critical namespaces backup
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: hourly-critical-backup
+  namespace: velero
+spec:
+  # Run every hour
+  schedule: "0 * * * *"
+  
+  template:
+    # Only include specific namespaces
+    includedNamespaces:
+      - default
+      - kube-system
+      - argocd
+      - monitoring
+    
+    # Include cluster resources needed for these namespaces
+    includeClusterResources: true
+    
+    # TTL for backups (24 hours)
+    ttl: 24h0m0s
+    
+    storageLocation: default
+    
+    metadata:
+      labels:
+        backup-type: hourly
+        cluster: ha-cluster
+
+---
+# Weekly full backup with longer retention
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: weekly-full-backup
+  namespace: velero
+spec:
+  # Run weekly on Sunday at 3:00 AM UTC
+  schedule: "0 3 * * 0"
+  
+  template:
+    includeClusterResources: true
+    
+    excludedNamespaces:
+      - velero
+    
+    # TTL for backups (90 days)
+    ttl: 2160h0m0s
+    
+    storageLocation: default
+    
+    volumeSnapshotLocations:
+      - default
+    
+    metadata:
+      labels:
+        backup-type: weekly
+        cluster: ha-cluster
+
+---
+# Pre-upgrade backup template
+# Use this before cluster upgrades
+apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: pre-upgrade-backup-template
+  namespace: velero
+  annotations:
+    description: "Template for pre-upgrade backups - copy and rename"
+spec:
+  # Include everything
+  includeClusterResources: true
+  
+  # Exclude only velero namespace
+  excludedNamespaces:
+    - velero
+  
+  # Long retention for upgrade backups
+  ttl: 720h0m0s
+  
+  storageLocation: default
+  
+  volumeSnapshotLocations:
+    - default
+  
+  # Wait for PVCs to be snapshotted
+  defaultVolumesToRestic: true
+  
+  metadata:
+    labels:
+      backup-type: pre-upgrade
+      cluster: ha-cluster
+
+---
+# Restore template
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: restore-template
+  namespace: velero
+  annotations:
+    description: "Template for restores - copy and rename"
+spec:
+  # Reference to backup to restore from
+  # backupName: <backup-name>
+  
+  # Namespaces to restore (empty = all)
+  includedNamespaces: []
+  
+  # Resources to restore (empty = all)
+  includedResources: []
+  
+  # Exclude cluster-scoped resources during restore
+  # includeClusterResources: null
+  
+  # Restore PVs
+  restorePVs: true
+  
+  # Preserve node ports
+  preserveNodePorts: true
+

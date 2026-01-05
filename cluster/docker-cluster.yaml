@@ -1,0 +1,63 @@
+---
+# Docker Cluster Infrastructure
+# For local development and testing with CAPD (Cluster API Provider Docker)
+# Replace this with your production infrastructure provider (AWS, vSphere, etc.)
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: DockerCluster
+metadata:
+  name: ha-cluster
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+spec:
+  # Load balancer configuration for HA control plane
+  # The Docker provider creates an HAProxy load balancer container
+  loadBalancer:
+    # Custom container image for the load balancer (optional)
+    # imageRepository: kindest/haproxy
+    # imageTag: v20230606-42a2262b
+    
+    # The load balancer will automatically distribute traffic
+    # across all control plane nodes
+    customHAProxyConfigTemplateRef: {}
+
+---
+# Docker Machine Template for Control Plane Nodes
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: DockerMachineTemplate
+metadata:
+  name: ha-cluster-control-plane
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+spec:
+  template:
+    spec:
+      # Extra mounts for the control plane nodes
+      extraMounts:
+        - containerPath: /var/run/docker.sock
+          hostPath: /var/run/docker.sock
+      # Custom image can be specified here
+      # customImage: kindest/node:v1.29.0
+      # Pre-load images (optional)
+      # preLoadImages: []
+
+---
+# Docker Machine Template for Worker Nodes
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: DockerMachineTemplate
+metadata:
+  name: ha-cluster-worker
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+spec:
+  template:
+    spec:
+      # Extra mounts for worker nodes
+      extraMounts:
+        - containerPath: /var/run/docker.sock
+          hostPath: /var/run/docker.sock
+      # Custom image can be specified here
+      # customImage: kindest/node:v1.29.0
+

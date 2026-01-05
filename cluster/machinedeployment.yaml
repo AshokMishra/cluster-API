@@ -1,0 +1,162 @@
+---
+# Worker Nodes Machine Deployment
+# Manages a pool of worker nodes with rolling update support
+apiVersion: cluster.x-k8s.io/v1beta1
+kind: MachineDeployment
+metadata:
+  name: ha-cluster-workers
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+    nodepool: workers
+spec:
+  # Cluster reference
+  clusterName: ha-cluster
+  
+  # Number of worker replicas
+  # Scale up/down by changing this value
+  replicas: 3
+  
+  # Minimum number of seconds a newly created machine should be ready
+  minReadySeconds: 0
+  
+  # Label selector for machines
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: ha-cluster
+      nodepool: workers
+  
+  # Machine template
+  template:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: ha-cluster
+        nodepool: workers
+    spec:
+      # Kubernetes version - change this to upgrade workers
+      version: v1.29.0
+      
+      # Cluster reference
+      clusterName: ha-cluster
+      
+      # Bootstrap configuration reference
+      bootstrap:
+        configRef:
+          apiVersion: bootstrap.cluster.x-k8s.io/v1beta1
+          kind: KubeadmConfigTemplate
+          name: ha-cluster-worker
+          namespace: default
+      
+      # Infrastructure reference
+      infrastructureRef:
+        apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+        kind: DockerMachineTemplate
+        name: ha-cluster-worker
+        namespace: default
+  
+  # Rolling update strategy for zero-downtime upgrades
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Maximum number of machines that can be unavailable during update
+      maxUnavailable: 0
+      # Maximum number of machines that can be created above desired count
+      maxSurge: 1
+      # Delete policy determines which machines get deleted first
+      deletePolicy: Oldest
+
+---
+# Kubeadm Config Template for Worker Nodes
+apiVersion: bootstrap.cluster.x-k8s.io/v1beta1
+kind: KubeadmConfigTemplate
+metadata:
+  name: ha-cluster-worker
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+spec:
+  template:
+    spec:
+      # Join configuration for worker nodes
+      joinConfiguration:
+        nodeRegistration:
+          # Kubelet configuration
+          kubeletExtraArgs:
+            # Enable graceful node shutdown
+            shutdown-grace-period: "60s"
+            shutdown-grace-period-critical-pods: "20s"
+            # Image pull settings
+            image-pull-progress-deadline: "5m"
+            # CGroup driver
+            cgroup-driver: systemd
+            # Eviction thresholds
+            eviction-hard: "memory.available<100Mi,nodefs.available<10%,imagefs.available<15%"
+            eviction-soft: "memory.available<200Mi,nodefs.available<15%,imagefs.available<20%"
+            eviction-soft-grace-period: "memory.available=1m,nodefs.available=1m,imagefs.available=1m"
+            # System reserved resources
+            system-reserved: "cpu=100m,memory=100Mi"
+            kube-reserved: "cpu=100m,memory=100Mi"
+      
+      # Pre-kubeadm commands for worker nodes
+      preKubeadmCommands:
+        - echo "Preparing worker node..."
+        - echo "Installing prerequisites..."
+      
+      # Post-kubeadm commands for worker nodes
+      postKubeadmCommands:
+        - echo "Worker node joined the cluster successfully"
+      
+      # Files to write to worker nodes
+      files:
+        # sysctl configuration for networking
+        - path: /etc/sysctl.d/99-kubernetes.conf
+          owner: "root:root"
+          permissions: "0644"
+          content: |
+            net.bridge.bridge-nf-call-iptables = 1
+            net.bridge.bridge-nf-call-ip6tables = 1
+            net.ipv4.ip_forward = 1
+
+---
+# MachineHealthCheck for Worker Nodes
+# Automatically remediates unhealthy worker nodes
+apiVersion: cluster.x-k8s.io/v1beta1
+kind: MachineHealthCheck
+metadata:
+  name: ha-cluster-worker-health
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+spec:
+  # Cluster reference
+  clusterName: ha-cluster
+  
+  # Selector for machines to monitor
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: ha-cluster
+      nodepool: workers
+  
+  # Unhealthy conditions
+  unhealthyConditions:
+    # Node Ready condition false for 5 minutes
+    - type: Ready
+      status: "False"
+      timeout: 5m
+    # Node Ready condition unknown for 5 minutes
+    - type: Ready
+      status: Unknown
+      timeout: 5m
+  
+  # Maximum number of unhealthy machines before blocking remediation
+  maxUnhealthy: "40%"
+  
+  # Timeout for node startup
+  nodeStartupTimeout: 10m
+  
+  # Remediation template (optional)
+  # remediationTemplate:
+  #   apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+  #   kind: DockerMachineTemplate
+  #   name: ha-cluster-worker
+

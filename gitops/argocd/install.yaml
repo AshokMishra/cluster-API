@@ -1,0 +1,190 @@
+---
+# ArgoCD Installation
+# This is a reference to the official ArgoCD installation manifest
+# Apply using: kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Custom ArgoCD ConfigMap for HA Cluster integration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # Application reconciliation timeout
+  timeout.reconciliation: "180s"
+  
+  # Enable status badge
+  statusbadge.enabled: "true"
+  
+  # Resource tracking method
+  application.resourceTrackingMethod: annotation
+  
+  # Kustomize build options
+  kustomize.buildOptions: "--enable-helm"
+  
+  # Admin enabled
+  admin.enabled: "true"
+  
+  # Dex configuration (optional OIDC)
+  # dex.config: |
+  #   connectors:
+  #     - type: github
+  #       id: github
+  #       name: GitHub
+  #       config:
+  #         clientID: $dex.github.clientID
+  #         clientSecret: $dex.github.clientSecret
+  
+  # Repository credentials template
+  # repositories: |
+  #   - url: https://github.com/your-org/your-repo
+  #     passwordSecret:
+  #       name: repo-secret
+  #       key: password
+  #     usernameSecret:
+  #       name: repo-secret
+  #       key: username
+
+---
+# ArgoCD RBAC ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-rbac-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # Policy rules
+  policy.csv: |
+    # Admin group can do anything
+    g, admin, role:admin
+    
+    # Developers can sync and view applications
+    p, role:developer, applications, get, */*, allow
+    p, role:developer, applications, sync, */*, allow
+    p, role:developer, applications, action/*, */*, allow
+    p, role:developer, logs, get, */*, allow
+    p, role:developer, exec, create, */*, allow
+    
+    # Read-only role
+    p, role:readonly, applications, get, */*, allow
+    p, role:readonly, logs, get, */*, allow
+    
+  # Default policy
+  policy.default: role:readonly
+  
+  # Scope for groups
+  scopes: '[groups]'
+
+---
+# ArgoCD Server Configuration (HA)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-cmd-params-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # Server configuration
+  server.insecure: "false"
+  server.basehref: "/"
+  server.rootpath: ""
+  server.enable.gzip: "true"
+  
+  # Repo server configuration
+  reposerver.parallelism.limit: "10"
+  
+  # Controller configuration
+  controller.status.processors: "20"
+  controller.operation.processors: "10"
+  controller.self.heal.timeout.seconds: "5"
+  controller.repo.server.timeout.seconds: "180"
+  
+  # Application controller sharding (for large clusters)
+  # controller.sharding.algorithm: "round-robin"
+  # controller.replicas: "3"
+
+---
+# ArgoCD Notifications ConfigMap (optional)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-notifications-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # Slack notification template
+  template.app-deployed: |
+    message: |
+      Application {{.app.metadata.name}} is now running new version.
+    slack:
+      attachments: |
+        [{
+          "title": "{{ .app.metadata.name}}",
+          "title_link":"{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+          "color": "#18be52",
+          "fields": [
+          {
+            "title": "Sync Status",
+            "value": "{{.app.status.sync.status}}",
+            "short": true
+          },
+          {
+            "title": "Repository",
+            "value": "{{.app.spec.source.repoURL}}",
+            "short": true
+          }
+          ]
+        }]
+
+  template.app-sync-failed: |
+    message: |
+      Application {{.app.metadata.name}} sync failed.
+    slack:
+      attachments: |
+        [{
+          "title": "{{ .app.metadata.name}}",
+          "title_link":"{{.context.argocdUrl}}/applications/{{.app.metadata.name}}",
+          "color": "#E96D76",
+          "fields": [
+          {
+            "title": "Sync Status",
+            "value": "{{.app.status.sync.status}}",
+            "short": true
+          },
+          {
+            "title": "Message",
+            "value": "{{.app.status.operationState.message}}",
+            "short": false
+          }
+          ]
+        }]
+
+  # Triggers
+  trigger.on-deployed: |
+    - description: Application is synced and healthy
+      send:
+      - app-deployed
+      when: app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Healthy'
+  
+  trigger.on-sync-failed: |
+    - description: Application sync has failed
+      send:
+      - app-sync-failed
+      when: app.status.operationState.phase in ['Error', 'Failed']
+
+  # Service configuration (Slack example)
+  # service.slack: |
+  #   token: $slack-token
+  #   username: ArgoCD
+  #   icon: https://argoproj.github.io/argo-cd/assets/logo.png
+

@@ -1,0 +1,74 @@
+---
+# Horizontal Pod Autoscaler for Sample App
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: sample-app
+  namespace: default
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: sample-app
+  
+  # Replica bounds
+  minReplicas: 3
+  maxReplicas: 10
+  
+  # Metrics for scaling
+  metrics:
+    # CPU-based scaling
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    
+    # Memory-based scaling
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+    
+    # Custom metrics (requires metrics-server and prometheus-adapter)
+    # - type: Pods
+    #   pods:
+    #     metric:
+    #       name: http_requests_per_second
+    #     target:
+    #       type: AverageValue
+    #       averageValue: 1000
+  
+  # Behavior for scaling
+  behavior:
+    scaleDown:
+      # Stabilization window to prevent flapping
+      stabilizationWindowSeconds: 300
+      policies:
+        # Scale down by 10% of pods per minute
+        - type: Percent
+          value: 10
+          periodSeconds: 60
+        # Or scale down by 2 pods per minute
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+      selectPolicy: Min
+    
+    scaleUp:
+      # Shorter stabilization for quick scale up
+      stabilizationWindowSeconds: 60
+      policies:
+        # Scale up by 100% of pods per 15 seconds
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+        # Or scale up by 4 pods per 15 seconds
+        - type: Pods
+          value: 4
+          periodSeconds: 15
+      selectPolicy: Max
+

@@ -1,0 +1,11 @@
+---
+# Traefik Namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traefik-system
+  labels:
+    name: traefik-system
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/component: ingress-controller
+

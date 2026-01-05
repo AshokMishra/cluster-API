@@ -1,0 +1,44 @@
+---
+# Sample Application Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample-app
+  namespace: default
+  labels:
+    app: sample-app
+spec:
+  type: ClusterIP
+  selector:
+    app: sample-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+  # Session affinity (optional)
+  # sessionAffinity: ClientIP
+  # sessionAffinityConfig:
+  #   clientIP:
+  #     timeoutSeconds: 10800
+
+---
+# Headless service for direct pod access (optional)
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample-app-headless
+  namespace: default
+  labels:
+    app: sample-app
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    app: sample-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+

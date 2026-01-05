@@ -1,0 +1,106 @@
+---
+# ArgoCD Application for Workloads
+# Manages application deployments
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: workloads
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: ha-cluster
+    app.kubernetes.io/component: workloads
+  annotations:
+    # Deploy after infrastructure is ready
+    argocd.argoproj.io/sync-wave: "10"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: workloads
+  
+  source:
+    repoURL: https://github.com/your-org/capi-cluster.git
+    targetRevision: main
+    path: workloads
+    
+    # Directory recursion
+    directory:
+      recurse: true
+      # Exclude certain patterns
+      exclude: '{*.md,README*}'
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  # Ignore replica count changes from HPA
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  
+  revisionHistoryLimit: 10
+
+---
+# ArgoCD ApplicationSet for Multi-Environment Workloads
+# Generates applications for different environments
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: workloads-per-env
+  namespace: argocd
+spec:
+  generators:
+    # Generate app for each environment
+    - list:
+        elements:
+          - env: dev
+            namespace: dev
+            cluster: https://kubernetes.default.svc
+          - env: staging
+            namespace: staging
+            cluster: https://kubernetes.default.svc
+          - env: production
+            namespace: production
+            cluster: https://kubernetes.default.svc
+  
+  template:
+    metadata:
+      name: 'workloads-{{env}}'
+      namespace: argocd
+      labels:
+        environment: '{{env}}'
+    spec:
+      project: workloads
+      
+      source:
+        repoURL: https://github.com/your-org/capi-cluster.git
+        targetRevision: main
+        path: 'workloads/overlays/{{env}}'
+      
+      destination:
+        server: '{{cluster}}'
+        namespace: '{{namespace}}'
+      
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+

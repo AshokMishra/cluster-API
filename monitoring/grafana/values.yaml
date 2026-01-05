@@ -1,0 +1,218 @@
+# Standalone Grafana Helm Values (if not using kube-prometheus-stack)
+# Install: helm install grafana grafana/grafana -n monitoring -f values.yaml
+
+# Replica count
+replicas: 1
+
+# Image
+image:
+  repository: grafana/grafana
+  tag: "10.2.2"
+  pullPolicy: IfNotPresent
+
+# Service
+service:
+  type: ClusterIP
+  port: 80
+
+# Ingress
+ingress:
+  enabled: false
+  # annotations:
+  #   kubernetes.io/ingress.class: traefik
+  # hosts:
+  #   - grafana.example.com
+  # tls:
+  #   - secretName: grafana-tls
+  #     hosts:
+  #       - grafana.example.com
+
+# Persistence
+persistence:
+  enabled: true
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+  # storageClassName: standard
+
+# Admin credentials
+adminUser: admin
+# adminPassword: admin (will be auto-generated if not set)
+
+# Resources
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Plugins to install
+plugins:
+  - grafana-piechart-panel
+  - grafana-clock-panel
+  - grafana-kubernetes-app
+
+# Datasources
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        url: http://prometheus-kube-prometheus-prometheus.monitoring:9090
+        access: proxy
+        isDefault: true
+        editable: false
+      # Loki for logs (optional)
+      # - name: Loki
+      #   type: loki
+      #   url: http://loki.monitoring:3100
+      #   access: proxy
+      #   editable: false
+
+# Dashboard providers
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: 'kubernetes'
+        orgId: 1
+        folder: 'Kubernetes'
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/kubernetes
+      - name: 'cluster-api'
+        orgId: 1
+        folder: 'Cluster API'
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/cluster-api
+      - name: 'networking'
+        orgId: 1
+        folder: 'Networking'
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/networking
+
+# Dashboards from grafana.com
+dashboards:
+  kubernetes:
+    # Kubernetes Cluster Monitoring
+    kubernetes-cluster:
+      gnetId: 7249
+      revision: 1
+      datasource: Prometheus
+    # Node Exporter Full
+    node-exporter:
+      gnetId: 1860
+      revision: 27
+      datasource: Prometheus
+    # Kubernetes Pods
+    kubernetes-pods:
+      gnetId: 6417
+      revision: 1
+      datasource: Prometheus
+    # Kubernetes Deployment
+    kubernetes-deployment:
+      gnetId: 8588
+      revision: 1
+      datasource: Prometheus
+    # etcd dashboard
+    etcd:
+      gnetId: 3070
+      revision: 3
+      datasource: Prometheus
+  networking:
+    # Traefik dashboard
+    traefik:
+      gnetId: 17346
+      revision: 6
+      datasource: Prometheus
+    # Calico dashboard
+    calico:
+      gnetId: 12175
+      revision: 5
+      datasource: Prometheus
+
+# Grafana configuration
+grafana.ini:
+  server:
+    root_url: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
+    serve_from_sub_path: false
+  
+  analytics:
+    check_for_updates: false
+    reporting_enabled: false
+  
+  security:
+    admin_user: admin
+    # admin_password: secret
+    disable_gravatar: true
+  
+  users:
+    allow_sign_up: false
+    auto_assign_org: true
+    auto_assign_org_role: Viewer
+  
+  auth.anonymous:
+    enabled: false
+  
+  log:
+    mode: console
+    level: info
+  
+  alerting:
+    enabled: true
+  
+  unified_alerting:
+    enabled: true
+
+# Sidecar for automatic dashboard/datasource discovery
+sidecar:
+  dashboards:
+    enabled: true
+    label: grafana_dashboard
+    labelValue: "1"
+    folder: /tmp/dashboards
+    searchNamespace: ALL
+  datasources:
+    enabled: true
+    label: grafana_datasource
+    labelValue: "1"
+    searchNamespace: ALL
+
+# Pod annotations
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "3000"
+
+# Node selector
+nodeSelector: {}
+
+# Tolerations
+tolerations: []
+
+# Affinity
+affinity: {}
+
+# Security context
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 472
+  runAsGroup: 472
+  fsGroup: 472
+
+# Service account
+serviceAccount:
+  create: true
+  name: grafana
+  annotations: {}
+

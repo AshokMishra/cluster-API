@@ -1,0 +1,160 @@
+---
+# HA Control Plane Configuration
+# Uses KubeadmControlPlane for managing a highly available control plane
+# with 3 replicas for fault tolerance
+apiVersion: controlplane.cluster.x-k8s.io/v1beta1
+kind: KubeadmControlPlane
+metadata:
+  name: ha-cluster-control-plane
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: ha-cluster
+spec:
+  # Number of control plane replicas (3 for HA)
+  # Odd numbers recommended for etcd quorum
+  replicas: 3
+  
+  # Kubernetes version
+  # Change this to upgrade the control plane
+  version: v1.29.0
+  
+  # Reference to the machine template
+  machineTemplate:
+    infrastructureRef:
+      apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+      kind: DockerMachineTemplate
+      name: ha-cluster-control-plane
+      namespace: default
+  
+  # Kubeadm configuration
+  kubeadmConfigSpec:
+    # Cluster configuration for kubeadm init
+    clusterConfiguration:
+      # API server configuration
+      apiServer:
+        certSANs:
+          - localhost
+          - 127.0.0.1
+          - 0.0.0.0
+        extraArgs:
+          # Enable audit logging
+          audit-log-path: /var/log/kubernetes/audit.log
+          audit-log-maxage: "30"
+          audit-log-maxbackup: "10"
+          audit-log-maxsize: "100"
+          # Enable RBAC
+          authorization-mode: Node,RBAC
+          # Enable admission controllers
+          enable-admission-plugins: NodeRestriction,PodSecurityPolicy
+          # Profiling disabled for security
+          profiling: "false"
+        extraVolumes:
+          - name: audit-log
+            hostPath: /var/log/kubernetes
+            mountPath: /var/log/kubernetes
+            pathType: DirectoryOrCreate
+      
+      # Controller manager configuration
+      controllerManager:
+        extraArgs:
+          # Enable leader election
+          leader-elect: "true"
+          # Bind address
+          bind-address: "0.0.0.0"
+          # Profiling disabled for security
+          profiling: "false"
+      
+      # Scheduler configuration
+      scheduler:
+        extraArgs:
+          # Enable leader election
+          leader-elect: "true"
+          # Bind address
+          bind-address: "0.0.0.0"
+          # Profiling disabled for security
+          profiling: "false"
+      
+      # etcd configuration (stacked etcd)
+      etcd:
+        local:
+          dataDir: /var/lib/etcd
+          extraArgs:
+            # Enable TLS
+            peer-auto-tls: "false"
+            # Listen on all interfaces
+            listen-metrics-urls: "http://0.0.0.0:2381"
+      
+      # Networking configuration
+      networking:
+        dnsDomain: cluster.local
+        serviceSubnet: 10.96.0.0/12
+        podSubnet: 192.168.0.0/16
+    
+    # Init configuration for the first control plane node
+    initConfiguration:
+      nodeRegistration:
+        # Kubelet extra args
+        kubeletExtraArgs:
+          # Enable graceful node shutdown
+          shutdown-grace-period: "60s"
+          shutdown-grace-period-critical-pods: "20s"
+          # Image pull progress deadline
+          image-pull-progress-deadline: "5m"
+          # CGroup driver
+          cgroup-driver: systemd
+    
+    # Join configuration for additional control plane nodes
+    joinConfiguration:
+      nodeRegistration:
+        kubeletExtraArgs:
+          shutdown-grace-period: "60s"
+          shutdown-grace-period-critical-pods: "20s"
+          image-pull-progress-deadline: "5m"
+          cgroup-driver: systemd
+    
+    # Files to write to control plane nodes
+    files:
+      # Audit policy for API server
+      - path: /etc/kubernetes/audit-policy.yaml
+        owner: "root:root"
+        permissions: "0644"
+        content: |
+          apiVersion: audit.k8s.io/v1
+          kind: Policy
+          rules:
+            - level: Metadata
+              resources:
+                - group: ""
+                  resources: ["secrets", "configmaps"]
+            - level: Request
+              resources:
+                - group: ""
+                  resources: ["pods", "services"]
+            - level: RequestResponse
+              resources:
+                - group: ""
+                  resources: ["pods/exec", "pods/attach"]
+    
+    # Pre-kubeadm commands
+    preKubeadmCommands:
+      - echo "Starting kubeadm initialization..."
+      - mkdir -p /var/log/kubernetes
+    
+    # Post-kubeadm commands
+    postKubeadmCommands:
+      - echo "Kubeadm initialization completed"
+  
+  # Rollout strategy for control plane upgrades
+  # RollingUpdate ensures zero-downtime during upgrades
+  rolloutStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Maximum number of machines that can be scheduled above the desired number
+      maxSurge: 1
+  
+  # Remediation strategy for unhealthy control plane nodes
+  remediationStrategy:
+    maxRetry: 3
+    retryPeriod: "2m"
+    minHealthyPeriod: "2m"
+

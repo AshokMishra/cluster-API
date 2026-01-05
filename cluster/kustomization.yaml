@@ -1,0 +1,42 @@
+# Kustomization for HA Cluster
+# Apply all resources with: kubectl apply -k .
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+metadata:
+  name: ha-cluster
+
+# Namespace for all resources
+namespace: default
+
+# Common labels applied to all resources
+commonLabels:
+  app.kubernetes.io/part-of: ha-cluster
+  app.kubernetes.io/managed-by: cluster-api
+  environment: production
+
+# Resources to include
+resources:
+  - cluster.yaml
+  - docker-cluster.yaml
+  - controlplane.yaml
+  - machinedeployment.yaml
+
+# Optional: Add patches for environment-specific configurations
+# patches:
+#   - path: patches/production.yaml
+#     target:
+#       kind: KubeadmControlPlane
+#       name: ha-cluster-control-plane
+
+# Optional: ConfigMap/Secret generators
+# configMapGenerator:
+#   - name: cluster-config
+#     literals:
+#       - ENVIRONMENT=production
+
+# Optional: Image overrides
+# images:
+#   - name: kindest/node
+#     newTag: v1.29.0
+

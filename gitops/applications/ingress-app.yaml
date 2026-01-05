@@ -1,0 +1,128 @@
+---
+# ArgoCD Application for Traefik Ingress Controller
+# Deploys Traefik using Helm chart
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: ha-cluster
+    app.kubernetes.io/component: ingress
+  annotations:
+    # Deploy after networking is ready
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: infrastructure
+  
+  # Source - Traefik Helm Chart
+  source:
+    repoURL: https://helm.traefik.io/traefik
+    chart: traefik
+    targetRevision: 26.0.0  # Pin to specific version
+    
+    # Helm values
+    helm:
+      releaseName: traefik
+      
+      # Values file from Git (optional)
+      # valueFiles:
+      #   - values.yaml
+      
+      # Inline values
+      values: |
+        deployment:
+          replicas: 2
+          podDisruptionBudget:
+            enabled: true
+            minAvailable: 1
+        
+        service:
+          type: LoadBalancer
+          externalTrafficPolicy: Local
+        
+        ports:
+          web:
+            port: 8000
+            expose: true
+            exposedPort: 80
+            redirectTo:
+              port: websecure
+          websecure:
+            port: 8443
+            expose: true
+            exposedPort: 443
+            tls:
+              enabled: true
+        
+        ingressClass:
+          enabled: true
+          isDefaultClass: true
+        
+        providers:
+          kubernetesCRD:
+            enabled: true
+            allowCrossNamespace: true
+          kubernetesIngress:
+            enabled: true
+        
+        logs:
+          general:
+            level: INFO
+          access:
+            enabled: true
+        
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        
+        affinity:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: traefik
+                  topologyKey: kubernetes.io/hostname
+        
+        priorityClassName: "system-cluster-critical"
+  
+  # Destination
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traefik-system
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 1m
+  
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      jsonPointers:
+        - /spec/clusterIP
+        - /spec/clusterIPs
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  
+  revisionHistoryLimit: 5
+

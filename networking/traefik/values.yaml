@@ -1,0 +1,216 @@
+# Traefik Helm Chart Values
+# Install: helm install traefik traefik/traefik -n traefik-system -f values.yaml
+
+# Deployment configuration
+deployment:
+  enabled: true
+  # Number of replicas for HA
+  replicas: 2
+  # Pod annotations
+  annotations: {}
+  # Pod labels
+  labels: {}
+  # Pod disruption budget
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  # Rolling update strategy
+  revisionHistoryLimit: 3
+
+# Image configuration
+image:
+  repository: traefik
+  tag: "v3.0"
+  pullPolicy: IfNotPresent
+
+# Service configuration
+service:
+  enabled: true
+  type: LoadBalancer
+  # For local development, use NodePort
+  # type: NodePort
+  annotations: {}
+  labels: {}
+  spec: {}
+  # LoadBalancer IP (optional)
+  # loadBalancerIP: ""
+  # External traffic policy
+  externalTrafficPolicy: Local
+
+# Ports configuration
+ports:
+  # HTTP port
+  web:
+    port: 8000
+    expose: true
+    exposedPort: 80
+    protocol: TCP
+    # Redirect HTTP to HTTPS
+    redirectTo:
+      port: websecure
+      permanent: true
+  # HTTPS port
+  websecure:
+    port: 8443
+    expose: true
+    exposedPort: 443
+    protocol: TCP
+    tls:
+      enabled: true
+  # Traefik dashboard
+  traefik:
+    port: 9000
+    expose: false
+    protocol: TCP
+  # Metrics port
+  metrics:
+    port: 9100
+    expose: false
+    protocol: TCP
+
+# Entrypoints configuration
+additionalArguments:
+  # Enable access logs
+  - "--accesslog=true"
+  - "--accesslog.format=json"
+  # Enable API and dashboard (only for internal access)
+  - "--api.dashboard=true"
+  - "--api.insecure=false"
+  # Metrics for Prometheus
+  - "--metrics.prometheus=true"
+  - "--metrics.prometheus.addEntryPointsLabels=true"
+  - "--metrics.prometheus.addServicesLabels=true"
+  # Pilot configuration
+  - "--pilot.dashboard=false"
+  # Retry configuration
+  - "--entryPoints.web.transport.respondingTimeouts.readTimeout=30"
+  - "--entryPoints.websecure.transport.respondingTimeouts.readTimeout=30"
+
+# Environment variables
+env: []
+
+# Logs configuration
+logs:
+  general:
+    level: INFO
+    format: json
+  access:
+    enabled: true
+    format: json
+    filters: {}
+    fields:
+      general:
+        defaultmode: keep
+      headers:
+        defaultmode: drop
+
+# Kubernetes Ingress configuration
+providers:
+  kubernetesCRD:
+    enabled: true
+    allowCrossNamespace: true
+    allowExternalNameServices: true
+  kubernetesIngress:
+    enabled: true
+    allowExternalNameServices: true
+    # Ingress class to use
+    ingressClass: traefik
+
+# IngressClass configuration
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+# TLS options
+tlsOptions:
+  default:
+    minVersion: VersionTLS12
+    cipherSuites:
+      - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+      - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+
+# Resources
+resources:
+  requests:
+    cpu: "100m"
+    memory: "128Mi"
+  limits:
+    cpu: "500m"
+    memory: "512Mi"
+
+# Affinity and anti-affinity
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+          topologyKey: kubernetes.io/hostname
+
+# Tolerations
+tolerations: []
+
+# Node selector
+nodeSelector: {}
+
+# Priority class
+priorityClassName: "system-cluster-critical"
+
+# Security context
+securityContext:
+  capabilities:
+    drop: [ALL]
+  readOnlyRootFilesystem: true
+  runAsGroup: 65532
+  runAsNonRoot: true
+  runAsUser: 65532
+
+podSecurityContext:
+  fsGroup: 65532
+
+# RBAC configuration
+rbac:
+  enabled: true
+
+# Service account
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Autoscaling (optional)
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 80
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+
+# Persistence for access logs (optional)
+persistence:
+  enabled: false
+  # storageClass: ""
+  # size: 1Gi
+
+# Experimental features
+experimental:
+  plugins:
+    enabled: false
+
